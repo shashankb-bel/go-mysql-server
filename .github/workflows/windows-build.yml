@@ -28,6 +28,91 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Set up Go
+name: Windows Build
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Select build type"
+        required: true
+        type: choice
+        options:
+          - release
+          - debug
+        default: release
+
+permissions:
+  contents: read
+
+jobs:
+  windows-amd64:
+    name: Build Windows AMD64
+    runs-on: windows-latest
+
+    env:
+      GOOS: windows
+      GOARCH: amd64
+      CGO_ENABLED: "0"
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Prepare output directory
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path dist
+
+      - name: Compile executable
+        shell: pwsh
+        run: |
+          $flags = "-trimpath"
+
+          if ("${{ inputs.build_type }}" -eq "release") {
+            $flags += " -ldflags=-s -w"
+          }
+
+          go build -tags=gms_pure_go $flags `
+            -o dist/go-mysql-server.exe `
+            ./cmd/mysql-server
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Compilation failed"
+          }
+
+      - name: Generate checksum
+        shell: pwsh
+        run: |
+          Get-FileHash dist/go-mysql-server.exe -Algorithm SHA256 |
+            Format-List |
+            Out-File dist/SHA256SUMS.txt
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-mysql-server-windows-amd64
+          path: dist/
+          retention-days: 30
+
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
