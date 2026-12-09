@@ -5,35 +5,6 @@ on:
   push:
     branches:
       - main
-  pull_request:
-    branches:
-      - main
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  windows-amd64:
-    name: Build Windows AMD64
-    runs-on: windows-latest
-
-    env:
-      GOOS: windows
-      GOARCH: amd64
-      CGO_ENABLED: "0"
-
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v6
-
-      - name: Set up Go
-name: Windows Build
-
-on:
-  push:
-    branches:
-      - main
     tags:
       - "v*"
 
@@ -70,7 +41,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
@@ -84,80 +55,30 @@ jobs:
 
       - name: Compile executable
         shell: pwsh
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
         run: |
-          $flags = "-trimpath"
-
-          if ("${{ inputs.build_type }}" -eq "release") {
-            $flags += " -ldflags=-s -w"
+          if ($env:BUILD_TYPE -eq "release") {
+            go build -tags=gms_pure_go -trimpath -ldflags="-s -w" -o dist/go-mysql-server.exe ./cmd/mysql-server
+          } else {
+            go build -tags=gms_pure_go -trimpath -o dist/go-mysql-server.exe ./cmd/mysql-server
           }
-
-          go build -tags=gms_pure_go $flags `
-            -o dist/go-mysql-server.exe `
-            ./cmd/mysql-server
 
           if ($LASTEXITCODE -ne 0) {
             throw "Compilation failed"
           }
 
-      - name: Generate checksum
+      - name: Generate SHA256 checksum
         shell: pwsh
         run: |
-          Get-FileHash dist/go-mysql-server.exe -Algorithm SHA256 |
-            Format-List |
-            Out-File dist/SHA256SUMS.txt
-
-      - name: Upload executable
-        uses: actions/upload-artifact@v4
-        with:
-          name: go-mysql-server-windows-amd64
-          path: dist/
-          retention-days: 30
-
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Display toolchain
-        run: |
-          go version
-          go env GOOS GOARCH CGO_ENABLED
-
-      - name: Download dependencies
-        run: go mod download
-
-      - name: Verify formatting
-        shell: pwsh
-        run: |
-          $files = gofmt -l ./cmd/mysql-server
-          if ($files) {
-            Write-Error "Unformatted Go files: $files"
-            exit 1
-          }
-
-      - name: Compile executable
-        run: |
-          go build `
-            -tags=gms_pure_go `
-            -trimpath `
-            -ldflags="-s -w" `
-            -o dist/go-mysql-server.exe `
-            ./cmd/mysql-server
-
-      - name: Verify executable
-        shell: pwsh
-        run: |
-          if (!(Test-Path "dist/go-mysql-server.exe")) {
-            throw "Executable was not generated"
-          }
-
-          Get-Item dist/go-mysql-server.exe
-          Get-FileHash dist/go-mysql-server.exe -Algorithm SHA256
+          $hash = Get-FileHash dist/go-mysql-server.exe -Algorithm SHA256
+          "$($hash.Hash)  go-mysql-server.exe" |
+            Out-File dist/SHA256SUMS.txt -Encoding ascii
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
           name: go-mysql-server-windows-amd64
-          path: dist/go-mysql-server.exe
+          path: dist/
           if-no-files-found: error
           retention-days: 30
