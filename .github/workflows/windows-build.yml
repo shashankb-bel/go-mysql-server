@@ -1,0 +1,78 @@
+
+name: Windows Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-amd64:
+    name: Build Windows AMD64
+    runs-on: windows-latest
+
+    env:
+      GOOS: windows
+      GOARCH: amd64
+      CGO_ENABLED: "0"
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Display toolchain
+        run: |
+          go version
+          go env GOOS GOARCH CGO_ENABLED
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Verify formatting
+        shell: pwsh
+        run: |
+          $files = gofmt -l ./cmd/mysql-server
+          if ($files) {
+            Write-Error "Unformatted Go files: $files"
+            exit 1
+          }
+
+      - name: Compile executable
+        run: |
+          go build `
+            -tags=gms_pure_go `
+            -trimpath `
+            -ldflags="-s -w" `
+            -o dist/go-mysql-server.exe `
+            ./cmd/mysql-server
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist/go-mysql-server.exe")) {
+            throw "Executable was not generated"
+          }
+
+          Get-Item dist/go-mysql-server.exe
+          Get-FileHash dist/go-mysql-server.exe -Algorithm SHA256
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-mysql-server-windows-amd64
+          path: dist/go-mysql-server.exe
+          if-no-files-found: error
+          retention-days: 30
